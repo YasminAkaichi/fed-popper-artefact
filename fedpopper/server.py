@@ -8,16 +8,28 @@ from logging import DEBUG, INFO
 from popper.util import Settings, Stats
 from popper.core import Clause
 from popper.util import load_kbpath
-from popper.structural_tester import StructuralTester
+from popper.federatedtester import FederatedTester
 from popper.constrain import Constrain
 from popper.asp import ClingoGrounder, ClingoSolver
 
 # Load ILP settings
-kbpath = "/Users/yasmineakaichi/fed-popper/fedpopper/trains"
+
+import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+#kbpath = os.path.join(BASE_DIR, "datasets", "bc_popper_optimized")
+kbpath = os.path.join(BASE_DIR, "datasets", "zendo1")
+#kbpath = os.path.join(BASE_DIR, "datasets", "trains")
+#kbpath = os.path.join(BASE_DIR, "datasets", "synthesis-sorted")
+#kbpath = os.path.join(BASE_DIR, "non-iid-data", "iggp-rps")
+
+
+#kbpath = os.path.join(BASE_DIR, "non-iid-data", "trains2")
 
 _, _, bias_file = load_kbpath(kbpath)
 settings = Settings(bias_file, None, None)
-mytester = StructuralTester()
+mytester = FederatedTester(settings)
 
 mystats = Stats(log_best_programs=settings.info)
 mysolver = ClingoSolver(settings)
@@ -43,10 +55,10 @@ log(DEBUG, "Starting Flower server with FedILP strategy.")
 
 fl.server.start_server(
     server_address="0.0.0.0:8080",
-    config=fl.server.ServerConfig(num_rounds=15000),
+    config=fl.server.ServerConfig(num_rounds=35000),
     strategy=strategy,
 )
-
+strategy._print_performance_summary(force=True)
 log(DEBUG, "Flower server has stopped.")
 
 # ========== AFFICHER LA SOLUTION ==========

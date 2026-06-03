@@ -142,3 +142,18 @@ cython_debug/
 media
 static
 .DS_Store
+
+# Experiment outputs
+results/
+outputs/
+logs/
+
+# VSCode
+.vscode/
+
+# Temporary datasets/generated artifacts
+tmp/
+generated/
+
+# macOS
+.DS_Store

@@ -25,17 +25,17 @@ class Tester():
 
             # Skip empty or invalid paths
             if not x or not isinstance(x, str) or x.strip() == "":
-                print(f"[Tester] ⚠️ Skipping empty Prolog file path: '{x}'")
+                print(f"[Tester]  Skipping empty Prolog file path: '{x}'")
                 continue
 
             # Skip files that do not exist
             if not os.path.exists(x):
-                print(f"[Tester] ⚠️ File does not exist, skipping consult(): {x}")
+                print(f"[Tester]  File does not exist, skipping consult(): {x}")
                 continue
 
             if os.name == 'nt': # if on Windows, SWI requires escaped directory separators
                 x = x.replace('\\', '\\\\')
-            print(f"[Tester] ✅ Consulting Prolog file: {x}")
+            print(f"[Tester]  Consulting Prolog file: {x}")
             self.prolog.consult(x)
 
         # load examples
@@ -117,12 +117,12 @@ class Tester():
 
         return tp, fn, tn, fp
 
-    #def is_totally_incomplete(self, rule):
-    #    if not Clause.is_separable(rule):
-    #        return False
-    #    return not any(x in self.success_set([rule]) for x in self.pos)
+    def is_totally_incomplete(self, rule):
+        if not Clause.is_separable(rule):
+            return False
+        return not any(x in self.success_set([rule]) for x in self.pos)
 
-    #def is_inconsistent(self, rule):
-    #    if not Clause.is_separable(rule):
-    #        return False
-    #    return any(x in self.success_set([rule]) for x in self.neg)
+    def is_inconsistent(self, rule):
+        if not Clause.is_separable(rule):
+            return False
+        return any(x in self.success_set([rule]) for x in self.neg)

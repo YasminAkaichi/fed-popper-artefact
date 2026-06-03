@@ -205,6 +205,33 @@ class Constrain:
                 constraint_literals.append(str(constobj))
                 continue
             if constobj.predicate == 'AllDifferent':
+                args = ', '.join(
+                    a.name if isinstance(a, ConstVar) else str(a) 
+                    for a in constobj.arguments
+                )
+                constraint_literals.append(f'AllDifferent({args})')
+                continue
+            arga, argb = constobj.arguments
+            arga = arga.name if isinstance(arga, ConstVar) else str(arga)
+            argb = argb.name if isinstance(argb, ConstVar) else str(argb)
+            constraint_literals.append(f'{arga}{constobj.predicate}{argb}')
+
+        body_str = ',\n    '.join(constraint_literals)
+        
+        if head:
+            return f'{head} :-\n    {body_str}.'
+        else:
+            return f':-\n    {body_str}.'
+
+
+    def format_constrainx(con):
+        (head, body) = con
+        constraint_literals = []
+        for constobj in body:
+            if not constobj.meta:
+                constraint_literals.append(str(constobj))
+                continue
+            if constobj.predicate == 'AllDifferent':
                 # AC: TODO!!!
                 continue
             arga, argb = constobj.arguments

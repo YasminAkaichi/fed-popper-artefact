@@ -1,0 +1,12 @@
+pos(zendo(17)).
+pos(zendo(12)).
+pos(zendo(0)).
+pos(zendo(7)).
+pos(zendo(5)).
+pos(zendo(6)).
+neg(zendo(24)).
+neg(zendo(25)).
+neg(zendo(20)).
+neg(zendo(37)).
+neg(zendo(27)).
+neg(zendo(33)).

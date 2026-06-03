@@ -108,7 +108,7 @@ def build_rules(settings, stats, constrainer, tester, program, before, min_claus
     #                    rules.add(x)
 
     stats.register_rules(rules)
-
+    
     return rules
 
 PROG_KEY = 'prog'

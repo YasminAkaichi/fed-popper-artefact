@@ -22,13 +22,13 @@ from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy.aggregate import aggregate, weighted_loss_avg
 from .strategy import Strategy
-
+import time
 from popper.loop import Outcome, build_rules, ground_rules
 from popper.core import Clause
 from popper.asp import ClingoGrounder, ClingoSolver
 from popper.generate import generate_program
 from popper.constrain import Constrain
-from popper.structural_tester import StructuralTester
+from popper.federatedtester import FederatedTester
 from popper.util import Settings, Stats
 
 import numpy as np
@@ -118,7 +118,7 @@ class FedPopper(Strategy):
         self.solver      = solver      if solver      is not None else ClingoSolver(settings)
         self.grounder    = grounder    if grounder    is not None else ClingoGrounder()
         self.constrainer = constrainer if constrainer is not None else Constrain()
-        self.tester      = tester      if tester      is not None else StructuralTester()
+        self.tester      = tester      if tester      is not None else FederatedTester()
         self.stats       = stats       if stats       is not None else Stats(log_best_programs=settings.info)
 
         self.fraction_fit          = fraction_fit
@@ -139,7 +139,13 @@ class FedPopper(Strategy):
         self._lock        = threading.Lock()
         self._current_hyp = None
         self._current_fb  = None
+        self.with_suspension = True  # True = wall-clock, False = CPU time
+        self.timer = time.perf_counter if self.with_suspension else time.process_time
 
+        self.tFedPopper = 0.0
+        self.tCentralPopper = 0.0
+        self.global_start = self.timer()
+        self.performance_summary_printed = False
         self._popper_thread = threading.Thread(
             target=self._popper_loop,
             daemon=True,
@@ -149,7 +155,24 @@ class FedPopper(Strategy):
 
     def __repr__(self):
         return "FedPopper"
+    
+    def _print_performance_summary(self, force=False):
+        if self.performance_summary_printed and not force:
+            return
 
+        global_time = self.timer() - self.global_start
+
+        print("\n========== PERFORMANCE SUMMARY ==========", flush=True)
+        print(f"Total time              : {global_time:.4f}s", flush=True)
+        print(f"Time in Popper core     : {self.tCentralPopper:.4f}s", flush=True)
+        print(f"Time in Federation      : {self.tFedPopper:.4f}s", flush=True)
+
+        if global_time > 0:
+            print(f"Coordination ratio      : {self.tFedPopper/global_time:.2%}", flush=True)
+        else:
+            print("Coordination ratio      : N/A", flush=True)
+
+        self.performance_summary_printed = True
     # ------------------------------------------------------------------
     # POPPER LOOP — exactement run_server() de srvpopper.py
     # Tourne dans un thread séparé.
@@ -192,7 +215,9 @@ class FedPopper(Strategy):
                         self._current_before = before
                         self._current_min_clause = min_clause
 
+                    start_fed = self.timer()
                     outcome, fed_score = self._send_and_wait(program)
+                    self.tFedPopper += self.timer() - start_fed
                     
                     log(INFO, f"outcome={outcome}, score={fed_score}")
 
@@ -213,22 +238,48 @@ class FedPopper(Strategy):
                         self.solution_params = ndarrays_to_parameters([rules_arr])
                         self.early_stop = True
                         self._hyp_ready.set()  # débloque configure_fit
+                       
                         return
 
                     # BUILD / GROUND / ADD
+                    start_symb = self.timer()
                     with self.stats.duration('build'):
                         rules = build_rules(
                             self.settings, self.stats, self.constrainer,
                             self.tester, program, before, min_clause, outcome
                         )
+                    #start_symb = self.timer()
+                    #with self.stats.duration('build'):
+                    #    rules = build_rules(
+                    #        self.settings, self.stats, self.constrainer,
+                    #        self.tester, program, before, min_clause, outcome
+                    #    )
+                        
+                        # ── NOUVEAU ──────────────────────────────────────────────
+                        # is_totally_incomplete est déjà encodé dans outcome NONE+
+                        # On peut l'exploiter sans information supplémentaire
+                    #    positive_outcome, negative_outcome = outcome
+                    #    if positive_outcome == Outcome.NONE:
+                    #        for rule in program:
+                    #            if Clause.is_separable(rule):
+                    #                rules.update(
+                    #                    self.constrainer.redundancy_constraint(
+                    #                        [rule], before, min_clause
+                    #                   )
+                    #                )
+                        # ── FIN NOUVEAU ──────────────────────────────────────────
+
                     with self.stats.duration('ground'):
                         rules = ground_rules(
                             self.stats, self.grounder,
                             self.solver.max_clauses, self.solver.max_vars,
                             rules
                         )
+
                     with self.stats.duration('add'):
                         self.solver.add_ground_clauses(rules)
+
+                    self.tCentralPopper += self.timer() - start_symb
 
         except Exception as e:
             log(WARNING, f"Popper loop error: {e}")
@@ -463,81 +514,6 @@ class FedPopper(Strategy):
         )
         return ndarrays_to_parameters([rules_arr]), {"fed_score": fed_score}
 
-    def aggregate_fitold(
-        self,
-        server_round: int,
-        results: List[Tuple[ClientProxy, FitRes]],
-        failures: List[Union[Tuple[ClientProxy, FitRes], BaseException]],
-    ) -> Tuple[Optional[Parameters], Dict[str, Scalar]]:
-        """Aggregate fit results using fedpopper."""
-        if not results:
-            log(WARNING, f"[Round {server_round}] No results.")
-            return None, {}
-        # Do not aggregate if there are failures and failures are not accepted
-        if not self.accept_failures and failures:
-            return None, {}
-    
-        
-
-        # Collecte feedback clients
-        epsilons = []
-        scores   = []
-
-        for _, res in results:
-            arrs = parameters_to_ndarrays(res.parameters)
-            if not arrs or len(arrs[0]) < 2:
-                continue
-            vals  = arrs[0].tolist()
-            e_pos = int(vals[0])
-            e_neg = int(vals[1])
-            score = float(vals[2]) if len(vals) >= 3 else 0.0
-            epsilons.append((OUTCOME_DECODING[e_pos], OUTCOME_DECODING[e_neg]))
-            scores.append(score)
-        
-        log(INFO, f"[Round {server_round}] raw epsilons from clients: {epsilons}")
-        
-        outcome   = aggregate_outcomes(epsilons)
-        log(INFO, f"[Round {server_round}] aggregated outcome: {outcome}")
-        fed_score = sum(scores)
-
-        log(INFO, f"[Round {server_round}] outcome={outcome} score={fed_score}")
-        log(INFO, f"[Round {server_round}] raw epsilons={epsilons}")
-
-        # Passer le feedback au thread Popper
-        with self._lock:
-            self._current_fb = (outcome, fed_score)
-
-        self._fb_ready.set()   # réveille _send_and_wait()
-
-        # Attendre que Popper génère la prochaine hypothèse
-        self._hyp_ready.wait()
-        self._hyp_ready.clear()
-
-        if self.early_stop:
-            if self.solution_params:
-                return self.solution_params, {"fed_score": fed_score}
-            # Recherche exhaustée — retourner meilleure hypothèse
-            if self.best_hypothesis:
-                rules_arr = np.array(
-                    [Clause.to_code(r) for r in self.best_hypothesis],
-                    dtype="<U1000"
-                )
-                self.solution_params = ndarrays_to_parameters([rules_arr])
-            else:
-                self.solution_params = ndarrays_to_parameters(
-                    [np.array([], dtype="<U1000")]
-                )
-            return self.solution_params, {"fed_score": fed_score}
-
-        # Encoder la prochaine hypothèse
-        with self._lock:
-            program = self._current_hyp
-
-        rules_arr = np.array(
-            [Clause.to_code(r) for r in program],
-            dtype="<U1000"
-        )
-        return ndarrays_to_parameters([rules_arr]), {"fed_score": fed_score}
 
     # ------------------------------------------------------------------
     # configure_evaluate
