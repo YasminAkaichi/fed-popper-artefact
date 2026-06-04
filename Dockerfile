@@ -1,34 +1,31 @@
 FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONPATH="/app:/app/popper-core"
 
-# ---- system deps ----
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
     python3-venv \
-    swi-prolog \
     git \
     build-essential \
+    software-properties-common \
+    && add-apt-repository ppa:swi-prolog/stable \
+    && apt-get update \
+    && apt-get install -y swi-prolog \
     && rm -rf /var/lib/apt/lists/*
 
-# ---- working dir ----
+RUN pip3 install --no-cache-dir clingo
+
 WORKDIR /app
 
-# ---- copy project ----
 COPY . /app
 
-# ---- python deps ----
-RUN pip3 install --no-cache-dir --upgrade pip
-RUN pip3 install --no-cache-dir numpy pyswip clingo
+RUN test -f /app/external/flower/pyproject.toml
 
-# ---- install local popper ----
-RUN pip3 install --no-cache-dir /app/popper
+RUN pip3 install --no-cache-dir -e /app/external/flower
 
-# ---- install local flower ----
-RUN pip3 install --no-cache-dir /app/external/flower
-
-# ---- go to client folder ----
-WORKDIR /app/fedpopper
+RUN pip3 install --no-cache-dir -r requirements.txt \
+    && pip3 install --no-cache-dir pyswip pandas numpy matplotlib jupyter
 
 CMD ["/bin/bash"]
