@@ -1,119 +1,241 @@
-# Reproducibility and Execution Instructions
+# FedPopper
 
-This artefact provides a self-contained implementation of FedPopper together
-with the exact customized version of the Flower framework used in the experiments.
+FedPopper is a federated extension of the Popper Inductive Logic Programming (ILP) system implemented using the Flower federated learning framework. It distributes hypothesis evaluation across multiple clients while preserving Popper's original generate–test–constrain learning procedure.
 
-All instructions below have been tested on Python ≥ 3.9.
+Unlike traditional federated learning systems that exchange model parameters or gradients, FedPopper exchanges symbolic evaluation outcomes. Flower provides the underlying federated communication infrastructure, allowing the server to coordinate hypothesis evaluation across distributed clients. The server generates candidate hypotheses and manages the global search process, while clients evaluate hypotheses on their local datasets and return symbolic feedback used for global constraint construction.
 
+---
 
-##  1. System requirements
-
-FedPopper relies on Popper and Answer Set Programming solvers.
-The following system dependencies must be installed before running the artefact:
-
-- SWI-Prolog (version ≥ 9.2.0)
-- Clingo (version ≥ 5.6.2)
-
-These tools are required by Popper and are not Python packages.
-
-
-## 2. Environment setup
-
-Create and activate a virtual environment:
-```bash
-python3 -m venv fedpopper-env
-source fedpopper-env/bin/activate
-pip install --upgrade pip
-```
-## 3. Install dependencies
-```bash
-pip install -r requirements.txt
-```
-## 4. Install Popper v-1.1.0
+## Repository Overview
 
 ```bash
-pip install -e . 
+fed-popper-artefact/
+├── Dockerfile                  # Reproducible execution environment
+├── README.md
+├── requirements.txt
+│
+├── popper-core/                # Modified Popper engine
+│
+├── external/
+│   └── flower/                 # Embedded Flower framework
+│
+└── fedpopper/
+    ├── server.py               # Federated server
+    ├── cli1.py ... cli10.py    # Federated clients
+    ├── datasets/               # IID dataset partitions
+    ├── non-iid-data/           # Non-IID dataset partitions
+    └── fedpopper_server_logs/  # Execution logs
 ```
 
-## 5. Install the customized Flower framework
+---
 
-The customized Flower framework required to run FedPopper is included
-in this repository under `external/flower/` and must be installed locally.
+## Recommended Execution: Docker
 
-Install it in editable mode:
+To guarantee platform-independent reproducibility, FedPopper is distributed with a Docker configuration that encapsulates:
+
+- Python ≥ 3.10
+- SWI-Prolog ≥ 9.2.0
+- Clingo ≥ 5.6.2
+- Flower v1.9.0
+- Popper v1.1.0
+Python dependencies:
+- NumPy
+- PySWIP
+- PySAT
+- Bitarray
+- Setuptools
+
+No manual installation of symbolic reasoning tools is required.
+
+---
+
+## Running with Docker (Recommended)
+
+### 1. Clone the Repository
+
 ```bash
-cd external/flower
-pip install -e .
-cd ../../
+git clone https://github.com/YasminAkaichi/fed-popper-artefact.git
+cd fed-popper-artefact
 ```
 
-## 6. Run FedPopper (3 clients)
+### 2. Build the Docker Image
+
+```bash
+docker build -t fedpopper-artifact .
+```
+
+This step installs all dependencies and prepares a fully configured execution environment.
+
+### 3. Launch the Container
+
+```bash
+docker run -it --name fedpopper fedpopper-artifact
+```
+
+You are now inside the reproducible environment.
+
+### 4. Verify the Installation
+
+```bash
+python3 --version
+swipl --version
+clingo --version
+
+python3 -c "import flwr"
+python3 -c "import popper"
+```
+
+All commands should execute successfully.
+
+---
+
+## Running FedPopper
+
+### Step 1: Start the Server
+
+Open a terminal inside the running container:
+
+```bash
+docker exec -it fedpopper bash
+```
+
+Launch the server:
+
 ```bash
 cd fedpopper
+python3 server.py
 ```
 
-Open four terminals.
+The server is responsible for:
 
-Terminal 1 (Server)
+- Generating candidate hypotheses using Popper
+- Broadcasting hypotheses to clients through Flower
+- Aggregating symbolic evaluation outcomes
+- Constructing global constraints
+- Driving the federated search process
+
+### Step 2: Launch the Clients
+
+Open additional terminals and execute:
+
 ```bash
-python server.py
+docker exec -it fedpopper bash
+cd fedpopper
+python3 cli1.py
 ```
-Terminals 2–4 (Clients)
+
 ```bash
-python client1.py
-python client2.py
-python client3.py
+docker exec -it fedpopper bash
+cd fedpopper
+python3 cli2.py
 ```
 
-Each client file contains a DATA_PATH (or equivalent) variable pointing to its local dataset partition.
-To test another dataset/partition, modify that variable in the corresponding client file.
-
-Default setup: Trains dataset partitioned into three balanced subsets.
-
-## 7. Run FedPopper (2 clients) — optional
-cd fedpopper-2clients
-
-
-Open three terminals.
-
-Server:
 ```bash
-python server.py
+docker exec -it fedpopper bash
+cd fedpopper
+python3 cli3.py
 ```
 
-Clients:
+Additional clients can be launched using:
+
 ```bash
-python client1.py
-python client2.py
+python3 cli4.py
+...
+python3 cli10.py
 ```
-## 8. Dataset structure
 
-Datasets are located under:
+Each client evaluates hypotheses locally and returns symbolic outcomes without sharing examples, background knowledge, or learned models.
 
-fedpopper/trains/
-  trains_part1/
-  trains_part2/
-  trains_part3/
+---
 
+## Dataset Structure
 
-Each folder contains:
+The repository contains both IID and Non-IID partitions used in the experimental evaluation.
 
-exs.pl — positive & negative examples
+```bash
+fedpopper/
+├── datasets/        # IID partitions
+└── non-iid-data/    # Non-IID partitions
+```
 
-bk.pl — background knowledge
+Supported benchmark datasets include:
 
-bias.pl — declarations and structural limits
+- Trains
+- Trains1
+- Trains2
+- Trains3
+- Zendo1
+- Sorted
 
-## 9. Notes
+Each client accesses only its local partition.
 
-Start the server first, then launch clients in parallel.
+No raw examples are exchanged during learning.
 
-The system prints progress round-by-round until a globally correct hypothesis is found.
+---
 
-## 10. Reproducibility notice
+## Running Without Docker (Optional)
 
-FedPopper inherits Popper’s operational non-determinism: the underlying ASP solver may explore different valid search branches across runs.
-It may occasionally be necessary to run the system multiple times to obtain the same final hypothesis. This reflects solver heuristics rather than configuration issues.
+Requirements:
 
+```bash
+Python >= 3.10
+SWI-Prolog >= 9.2.0
+Clingo >= 5.6.2
+```
 
+Check installation:
+
+```bash
+swipl --version
+clingo --version
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+pip install -e ./external/flower
+```
+
+Then follow the same execution steps described above.
+
+---
+
+## How FedPopper Works
+
+FedPopper preserves Popper's original generate–test–constrain paradigm while distributing hypothesis evaluation.
+
+1. The server generates a candidate hypothesis using Popper.
+2. The hypothesis is broadcast to all clients through Flower.
+3. Each client evaluates the hypothesis on its local dataset.
+4. Clients return symbolic coverage information and scores.
+5. The server aggregates local outcomes into a global outcome.
+6. Global constraints are constructed and added to Popper's search.
+7. The process repeats until a globally valid hypothesis is found.
+
+This approach enables federated ILP while preserving data locality and the learning-from-failures semantics of Popper.
+
+---
+
+## Minimal Execution Checklist
+
+If execution fails, verify:
+
+```bash
+python3 -c "import flwr"
+python3 -c "import popper"
+
+swipl --version
+clingo --version
+```
+
+All commands must execute successfully before launching the server and clients.
+
+---
+
+## Research Context
+
+FedPopper explores how Inductive Logic Programming can be adapted to federated environments by distributing hypothesis evaluation while maintaining the symbolic reasoning and constraint-learning mechanisms of Popper.
+
+The framework provides a privacy-preserving alternative to centralized ILP and serves as a first step toward Federated Inductive Logic Programming.
 
