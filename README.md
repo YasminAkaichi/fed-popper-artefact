@@ -38,12 +38,7 @@ To guarantee platform-independent reproducibility, FedPopper is distributed with
 - Clingo ≥ 5.6.2
 - Flower v1.9.0
 - Popper v1.1.0
-Python dependencies:
-- NumPy
-- PySWIP
-- PySAT
-- Bitarray
-- Setuptools
+- Python dependencies specified in requirements.txt 
 
 No manual installation of symbolic reasoning tools is required.
 
