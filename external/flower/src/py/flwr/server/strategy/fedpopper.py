@@ -448,6 +448,24 @@ class FedPopper(Strategy):
         scores = []
 
         for client, res in results:
+            inconsistent_rules = res.metrics.get("inconsistent_rules", [])
+            totally_incomplete_rules = res.metrics.get(
+                "totally_incomplete_rules",
+                [],
+            )
+
+            log(
+                INFO,
+                f"[Round {server_round}] client {client.cid} "
+                f"inconsistent_rules={inconsistent_rules}",
+            )
+
+            log(
+                INFO,
+                f"[Round {server_round}] client {client.cid} "
+                f"totally_incomplete_rules={totally_incomplete_rules}",
+            )
+
             arrs = parameters_to_ndarrays(res.parameters)
             if not arrs or len(arrs[0]) < 2:
                 log(WARNING, f"[Round {server_round}] Invalid payload from client {client.cid}")

@@ -65,6 +65,81 @@ def decide_outcome(conf_matrix):
 
     return (positive_outcome, negative_outcome)
 
+
+def build_rules_server(
+    settings,    stats,    constrainer, tester,  program,    before,    min_clause,outcome,    inconsistent_rules=None,    totally_incomplete_rules=None,):
+    if inconsistent_rules is None:
+        inconsistent_rules = [
+            tester.is_inconsistent(rule)
+            for rule in program
+        ]
+
+    if totally_incomplete_rules is None:
+        totally_incomplete_rules = [
+            tester.is_totally_incomplete(rule)
+            for rule in program
+        ]
+    (positive_outcome, negative_outcome) = outcome
+    # RM: If you don't use these two lines you need another three entries in the OUTCOME_TO_CONSTRAINTS table (one for every positive outcome combined with negative outcome ALL).
+    if negative_outcome == Outcome.ALL:
+         negative_outcome = Outcome.SOME
+
+    rules = set()
+    for constraint_type in OUTCOME_TO_CONSTRAINTS[(positive_outcome, negative_outcome)]:
+        if constraint_type == Con.GENERALISATION:
+            rules.update(constrainer.generalisation_constraint(program, before, min_clause))
+        elif constraint_type == Con.SPECIALISATION:
+            rules.update(constrainer.specialisation_constraint(program, before, min_clause))
+        elif constraint_type == Con.REDUNDANCY:
+            rules.update(constrainer.redundancy_constraint(program, before, min_clause))
+        elif constraint_type == Con.BANISH:
+            rules.update(constrainer.banish_constraint(program, before, min_clause))
+
+    if settings.functional_test and tester.is_non_functional(program):
+        rules.update(constrainer.generalisation_constraint(program, before, min_clause))
+
+    # eliminate generalisations of clauses that contain redundant literals
+    for rule in tester.check_redundant_literal(program):
+        rules.update(constrainer.redundant_literal_constraint(rule, before, min_clause))
+
+    # eliminate generalisations of programs that contain redundant clauses
+    if tester.check_redundant_clause(program):
+        rules.update(constrainer.generalisation_constraint(program, before, min_clause))
+
+    if len(program) > 1:
+    # Generalise separable clauses that are globally inconsistent.
+        for rule, is_inconsistent in zip(
+            program,
+            inconsistent_rules,
+        ):
+            if Clause.is_separable(rule) and is_inconsistent:
+                rules.update(
+                    constrainer.generalisation_constraint(
+                        [rule],
+                        before,
+                        min_clause,
+                    )
+                )
+
+        # Remove separable clauses that are globally totally incomplete.
+        if all(Clause.is_separable(rule) for rule in program):
+            for rule, is_totally_incomplete in zip(
+                program,
+                totally_incomplete_rules,
+            ):
+                if is_totally_incomplete:
+                    rules.update(
+                        constrainer.redundancy_constraint(
+                            [rule],
+                            before,
+                            min_clause,
+                        )
+                    )
+    stats.register_rules(rules)
+    
+    return rules
+
+
 def build_rules(settings, stats, constrainer, tester, program, before, min_clause, outcome):
     (positive_outcome, negative_outcome) = outcome
     # RM: If you don't use these two lines you need another three entries in the OUTCOME_TO_CONSTRAINTS table (one for every positive outcome combined with negative outcome ALL).
